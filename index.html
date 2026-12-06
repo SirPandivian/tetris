@@ -214,6 +214,54 @@
         font-size: 11px;
         letter-spacing: 0.5px;
       }
+      html {
+        background: var(--bg);
+      }
+      :root {
+        color-scheme: light dark;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      body {
+        background: var(--bg);
+      }
+      @supports (background: color-mix(in srgb, red, blue)) {
+        body {
+          background: radial-gradient(
+            120% 70% at 50% 0%,
+            color-mix(in srgb, var(--acc) 24%, var(--bg)),
+            var(--bg) 62%
+          );
+        }
+      }
+      @supports not (background: color-mix(in srgb, red, blue)) {
+        .box,
+        .ov {
+          background: var(--card);
+        }
+        .ctl button {
+          background: var(--card);
+        }
+        .ctl button.k {
+          background: var(--acc);
+        }
+        .slot {
+          background: var(--card);
+        }
+      }
+      html,
+      body {
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        min-height: 0;
+        justify-content: center;
+      }
     </style>
   </head>
   <body>
@@ -727,17 +775,15 @@
       function layout() {
         const vw = Math.min(innerWidth, 520),
           vh = innerHeight;
-        const rs = getComputedStyle(document.documentElement),
-          sf =
-            (parseFloat(rs.paddingTop) || 0) +
-            (parseFloat(rs.paddingBottom) || 0),
-          ch = Math.max(52, Math.min(68, vh * 0.08)) + 12;
+        const bh = document.body.clientHeight || vh,
+          hh = $("#hud").offsetHeight || 76,
+          ch = $("#ctl").offsetHeight || 70;
         cs = Math.max(
           14,
           Math.min(
             36,
             Math.floor((vw - 12) / 10),
-            Math.floor((vh - sf - 76 - ch - 44) / 20),
+            Math.floor((bh - 20 - hh - 8 - ch - 12 - 6) / 20),
           ),
         );
         m = Math.floor(Math.max(8, Math.min(13, cs * 0.5)));
@@ -1009,6 +1055,10 @@
       $("#sf").textContent = ["🔇", "🔊", "🎵"][snd];
       $("#bs").textContent = best;
       layout();
+      layout();
+      addEventListener("load", layout);
+      if (window.visualViewport)
+        visualViewport.addEventListener("resize", layout);
       requestAnimationFrame(frame);
     </script>
   </body>
