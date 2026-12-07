@@ -307,6 +307,9 @@
         align-items: center;
         margin-top: 8px;
       }
+      .lbw #side {
+        display: none;
+      }
       #vpw {
         font: 600 17px system-ui;
         text-align: center;
@@ -436,6 +439,7 @@
         m = 12;
       const VS = { on: false };
       let RNG = (n) => (Math.random() * n) | 0;
+      let NC = 10;
       try {
         best = +localStorage.getItem("tt_best") || 0;
       } catch (e) {}
@@ -550,7 +554,7 @@
       const mkp = (t) => ({
         t,
         m: SH[t],
-        x: (10 - SH[t][0].length) >> 1,
+        x: (NC - SH[t][0].length) >> 1,
         y: t === 0 ? -1 : 0,
       });
       function hit(mt, x, y) {
@@ -559,7 +563,7 @@
             if (mt[r][c]) {
               const gx = x + c,
                 gy = y + r;
-              if (gx < 0 || gx > 9 || gy > 19 || (gy >= 0 && G[gy][gx]))
+              if (gx < 0 || gx >= NC || gy > 19 || (gy >= 0 && G[gy][gx]))
                 return true;
             }
         return false;
@@ -732,6 +736,10 @@
         mini();
       }
       function lock() {
+        if (VS.dead) {
+          lbLock();
+          return;
+        }
         cur.m.forEach((r, a) =>
           r.forEach((v, b) => {
             if (v) {
@@ -886,7 +894,8 @@
           Math.min(
             36,
             Math.floor(
-              (vw - 12 - (VS.on ? 10 : 0)) / (VS.on ? 10.6 + 10 * ra : 10),
+              (vw - 12 - (VS.on ? 10 : 0)) /
+                (VS.on ? (NC > 10 ? NC + 0.6 : 10.6 + 10 * ra) : 10),
             ),
             Math.floor(
               (bh - 20 - hh - 8 - ch - 12 - 6 - (VS.on ? 26 : 0)) / 20,
@@ -903,7 +912,7 @@
           cv.style.width = w + "px";
           cv.style.height = h + "px";
         };
-        set(bc, cs * 10, cs * 20);
+        set(bc, cs * NC, cs * 20);
         VS.ocs = Math.max(
           4,
           Math.floor(Math.min(cs * ra, (20 * cs - 14 * nop) / nop / 20)),
@@ -919,7 +928,7 @@
       }
       function draw(dt) {
         const c = ctx,
-          W = cs * 10,
+          W = cs * NC,
           H = cs * 20;
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         c.fillStyle = BG;
@@ -935,7 +944,7 @@
         c.strokeStyle = GL;
         c.lineWidth = 1;
         c.beginPath();
-        for (let i = 1; i < 10; i++) {
+        for (let i = 1; i < NC; i++) {
           c.moveTo(i * cs + 0.5, 0);
           c.lineTo(i * cs + 0.5, H);
         }
@@ -944,13 +953,13 @@
           c.lineTo(W, i * cs + 0.5);
         }
         c.stroke();
-        if (G) {
+        if (G && state !== "watch") {
           G.forEach((row, r) =>
             row.forEach((v, cc) => {
               if (v) blk(c, cc * cs, r * cs, cs, COLS[v - 1]);
             }),
           );
-          if (cur && state !== "ready") {
+          if (cur && state !== "ready" && state !== "watch") {
             let gy = cur.y;
             while (!hit(cur.m, cur.x, gy + 1)) gy++;
             cur.m.forEach((r, a) =>
@@ -1018,7 +1027,9 @@
         last = ts;
         if (state === "play") {
           acc += dt * 1000;
-          const gi = Math.max(60, 800 * Math.pow(0.86, level - 1));
+          const gi = VS.on
+            ? vsGI()
+            : Math.max(60, 800 * Math.pow(0.86, level - 1));
           if (grounded()) {
             acc = 0;
             lockT += dt * 1000;
@@ -1115,7 +1126,13 @@
           ? ((state = "play"), $("#ov").classList.add("off"))
           : init();
       };
-      $("#pz").onclick = () => (state === "pause" ? $("#go").click() : pause());
+      $("#pz").onclick = () => {
+        if (VS.on) {
+          if (VS.dead) vsToggle();
+          return;
+        }
+        state === "pause" ? $("#go").click() : pause();
+      };
       const oc = $("#oc"),
         oxc = oc.getContext("2d");
       const mb = (a) => () => {
@@ -1147,19 +1164,37 @@
         uiK = "",
         tgt = -1,
         part = [],
-        pwTxt = "";
+        pwTxt = "",
+        NAME = "",
+        LB = { g: "0".repeat(400), sc: 0, ln: 0, v: 0 },
+        lastD = 0;
+      try {
+        NAME = localStorage.getItem("tt_name") || "";
+      } catch (e) {}
       const CFG = { n: 2, mode: "ffa" },
         CF = () => (RM ? RM.cfg : CFG),
         ME = () => (RM ? RM.me : 0),
         team = (s) => (CF().mode === "teams" ? s % 2 : s),
+        nm = (s) =>
+          String(
+            (s === ME()
+              ? mep.nm
+              : (others().find((o) => o.peer === s) || { presence: {} })
+                  .presence.nm) || "P" + (s + 1),
+          ).slice(0, 10),
         lbl = (s) =>
-          "P" + (s + 1) + (CF().mode === "teams" ? (s % 2 ? "B" : "A") : "");
+          nm(s) + (CF().mode === "teams" ? (s % 2 ? " B" : " A") : "");
       const others = () =>
         RM ? RM.peers().sort((a, b) => a.peer - b.peer) : [];
       const pres = (p) => {
         Object.assign(mep, p);
         if (RM) RM.presence(p).catch(() => {});
       };
+      const cn = (v) =>
+        String(v || "")
+          .replace(/[^\w .\-!?]/g, "")
+          .trim()
+          .slice(0, 10);
       async function hsh(s) {
         try {
           const b = await crypto.subtle.digest(
@@ -1205,6 +1240,11 @@
         $("#ov").classList.add("off");
       }
       function vsLeave() {
+        $("#pz").textContent = "\u23f8";
+        $("#pz").style.opacity = 1;
+        NC = 10;
+        VS.dead = false;
+        document.body.classList.remove("lbw");
         RNG = (n) => (Math.random() * n) | 0;
         if (RM) {
           try {
@@ -1239,6 +1279,7 @@
       function vsCreateUI() {
         const keep = () => {
           pwTxt = ($("#vpw") || {}).value || "";
+          NAME = cn(($("#vnm") || {}).value || NAME);
         };
         vshow(
           "NEW ROOM",
@@ -1282,7 +1323,10 @@
             ],
             ["Back", vsMenu, "#555"],
           ],
-          [{ id: "vpw", ph: "Password (optional)", max: 16, val: pwTxt }],
+          [
+            { id: "vnm", ph: "Your name", max: 10, val: NAME },
+            { id: "vpw", ph: "Password (optional)", max: 16, val: pwTxt },
+          ],
         );
       }
       function vsJoinUI() {
@@ -1297,6 +1341,7 @@
                   .toUpperCase()
                   .replace(/[^A-Z0-9]/g, "");
                 pwTxt = $("#vpw").value || "";
+                NAME = cn($("#vnm").value);
                 if (code.length >= 3) vsEnter(false, pwTxt);
               },
             ],
@@ -1304,6 +1349,7 @@
           ],
           [
             { id: "vi", ph: "CODE", max: 4 },
+            { id: "vnm", ph: "Your name", max: 10, val: NAME },
             { id: "vpw", ph: "Password (if any)", max: 16 },
           ],
         );
@@ -1321,7 +1367,8 @@
             done = false,
             others = {},
             conns = {},
-            hc = null;
+            hc = null,
+            mh = null;
           const emit = () =>
               subs.forEach((f) => {
                 try {
@@ -1359,6 +1406,19 @@
               try {
                 pr && pr.destroy();
               } catch (e) {}
+            },
+            onMsg: (f) => {
+              mh = f;
+            },
+            send: (t, d) => {
+              if (host) mh && mh(0, t, d);
+              else send(hc, { m: t, d });
+            },
+            bcast: (t, d) => {
+              if (host) {
+                Object.values(conns).forEach((c) => send(c, { m: t, d }));
+                mh && mh(0, t, d);
+              }
             },
           };
           const relay = (slot, p) =>
@@ -1409,6 +1469,10 @@
                   emit();
                   return;
                 }
+                if (d.m) {
+                  mh && mh(slot, d.m, d.d);
+                  return;
+                }
                 if (d.p) {
                   Object.assign(others[slot], d.p);
                   relay(slot, d.p);
@@ -1437,6 +1501,10 @@
               hc.on("open", () => send(hc, { hello: { pw: ph } }));
               hc.on("data", (d) => {
                 if (!d) return;
+                if (d.m) {
+                  mh && mh(0, d.m, d.d);
+                  return;
+                }
                 if (d.deny) {
                   if (!done) reject(d.deny);
                   return;
@@ -1477,6 +1545,9 @@
         });
       }
       async function vsEnter(host, pw) {
+        try {
+          localStorage.setItem("tt_name", NAME);
+        } catch (e) {}
         vshow("Connecting\u2026", "Room " + code, []);
         try {
           const ph = pw ? await hsh(code + ":" + pw) : "";
@@ -1502,7 +1573,9 @@
         document.body.classList.add("vs");
         seed0 = [...code].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7);
         mep = fresh();
-        pres({ ...mep, b: "", sc: 0, pd: 0 });
+        RM.onMsg(onMsg);
+        LB = { g: "0".repeat(400), sc: 0, ln: 0, v: 0 };
+        pres({ ...mep, nm: NAME, b: "", sc: 0, pd: 0 });
         G = Array.from({ length: 20 }, () => Array(10).fill(0));
         state = "ready";
         res = "";
@@ -1512,7 +1585,12 @@
         vsPeers();
       }
       function vsPeers() {
-        if (!VS.on || state === "play" || state === "count" || state === "spec")
+        if (
+          !VS.on ||
+          state === "play" ||
+          state === "count" ||
+          state === "watch"
+        )
           return;
         const os = others(),
           n = os.length + 1,
@@ -1629,6 +1707,13 @@
         );
       }
       function vsStart() {
+        NC = 10;
+        VS.dead = false;
+        VS.watch = -1;
+        lastD = 0;
+        LB = { g: "0".repeat(400), sc: 0, ln: 0, v: 0 };
+        document.body.classList.remove("lbw");
+        layout();
         $("#vo").classList.add("off");
         {
           const r = mb(seed0 + mep.rn * 7919);
@@ -1661,20 +1746,26 @@
         pres({ go: true, ko: false, sent: {} });
       }
       function vsOver() {
-        state = "spec";
+        if (VS.dead) return;
+        VS.dead = true;
         SFX.over();
         vib([60, 40, 60]);
         pres({ ko: true, b: enc() });
+        lbEnter();
       }
       function vsResolve(win) {
         state = "over";
+        VS.dead = false;
+        NC = 10;
+        document.body.classList.remove("lbw");
+        layout();
         res = win == null ? "draw" : win === team(ME()) ? "win" : "lose";
         if (res === "win") {
           pres({ w: mep.w + 1 });
           SFX.up();
           vib([30, 30, 60]);
         }
-        pres({ go: false, rdy: false });
+        pres({ go: false, rdy: false, lp: null });
         setTimeout(() => {
           uiK = "";
           vsPeers();
@@ -1759,8 +1850,14 @@
               ...os.map((o) => ({ s: o.peer, w: o.presence.w || 0 })),
             ]
               .sort((a, b) => a.s - b.s)
-              .map((a) => (a.s === ME() ? "You" : lbl(a.s)) + " " + a.w)
+              .map((a) => lbl(a.s) + " " + a.w)
               .join(" \u00b7 ");
+          $("#pz").textContent = VS.dead
+            ? state === "watch"
+              ? "\ud83c\udfae"
+              : "\ud83d\udc41"
+            : "\u23f8";
+          $("#pz").style.opacity = VS.dead ? 1 : 0.35;
         }
         if (state === "ready" || state === "over") {
           if (
@@ -1776,16 +1873,24 @@
           if ((cdT -= dt) <= 0) state = "play";
           return;
         }
-        const alive = part.filter((s) => {
-          if (s === ME()) return state === "play";
-          const o = os.find((x) => x.peer === s);
-          return o && !(o.presence.ko && o.presence.rn === mep.rn);
-        });
+        const alive = part.filter((s) =>
+          s === ME()
+            ? !VS.dead
+            : ((o) => o && !(o.presence.ko && o.presence.rn === mep.rn))(
+                os.find((x) => x.peer === s),
+              ),
+        );
         if (new Set(alive.map(team)).size <= 1) {
           vsResolve(alive.length ? team(alive[0]) : null);
           return;
         }
-        if (state === "play") {
+        const dc = deaths();
+        if (dc > lastD) {
+          lastD = dc;
+          pops.push({ txt: "SPEED UP!", t: 0 });
+          tone(300, 0.3, "square", 0.05, 0, 900);
+        }
+        if (!VS.dead) {
           os.forEach((o) => {
             const p = o.presence;
             if (p.rn === mep.rn) {
@@ -1802,10 +1907,23 @@
             sendT = 0;
             pres({ b: enc(), sc: score, pd: pend });
           }
+        } else if (state === "play" && (sendT += dt) > 0.12) {
+          sendT = 0;
+          pres({
+            lp: cur
+              ? [
+                  cur.t + 1,
+                  ...cur.m.flatMap((r, a) =>
+                    r.flatMap((v, b) => (v ? [cur.x + b, cur.y + a] : [])),
+                  ),
+                ]
+              : null,
+          });
         }
       }
       function vsDraw(c, W, H) {
-        if (pend > 0) {
+        const os = others();
+        if (!VS.dead && pend > 0) {
           const h = Math.min(pend, 20) * cs;
           c.fillStyle = "#ff4757";
           c.fillRect(0, H - h, cs * 0.22, h);
@@ -1819,16 +1937,62 @@
           c.fillText(n > 0 ? n : "GO!", W / 2, H * 0.45);
           c.globalAlpha = 1;
         }
-        if (state === "spec") {
-          c.fillStyle = "rgba(0,0,0,.45)";
-          c.fillRect(0, 0, W, H);
+        const bar = (t) => {
+          c.fillStyle = "rgba(0,0,0,.5)";
+          c.fillRect(0, 0, W, cs * 1.3);
           c.fillStyle = "#fff";
-          c.textAlign = "center";
-          c.font = "800 " + cs * 1.4 + "px system-ui";
-          c.fillText("K.O.", W / 2, H / 2);
+          c.textAlign = "left";
+          c.font = "700 " + Math.max(9, cs * 0.7) + "px system-ui";
+          c.fillText(t, cs * 0.4, cs * 0.9);
+        };
+        if (VS.dead && state === "watch") {
+          const o = wp(os);
+          if (o) {
+            const p = o.presence,
+              b = p.b;
+            if (b && b.length === 200)
+              for (let k = 0; k < 200; k++) {
+                const v = +b[k];
+                if (v)
+                  blk(c, (k % 10) * cs, ((k / 10) | 0) * cs, cs, COLS[v - 1]);
+              }
+            bar("Watching " + lbl(o.peer) + " \u00b7 " + (p.sc || 0));
+            if (p.ko && p.rn === mep.rn) {
+              c.fillStyle = "rgba(0,0,0,.5)";
+              c.fillRect(0, cs * 1.3, W, H);
+              c.fillStyle = "#fff";
+              c.textAlign = "center";
+              c.font = "800 " + cs * 1.6 + "px system-ui";
+              c.fillText("K.O.", W / 2, H / 2);
+            }
+          }
+        } else if (VS.dead) {
+          os.forEach((o) => {
+            const p = o.presence,
+              l = p.lp;
+            if (
+              p.ko &&
+              p.rn === mep.rn &&
+              Array.isArray(l) &&
+              l.length === 9 &&
+              l.every(Number.isFinite)
+            ) {
+              for (let i = 1; i < 9; i += 2)
+                blk(
+                  c,
+                  l[i] * cs,
+                  l[i + 1] * cs,
+                  cs,
+                  COLS[(l[0] | 0) - 1] || "#888",
+                  0.5,
+                );
+            }
+          });
+          bar(
+            "LOSERS BOARD \u00b7 " + LB.sc + " pts \u00b7 " + LB.ln + " lines",
+          );
         }
-        const os = others(),
-          s = VS.ocs || 6,
+        const s = VS.ocs || 6,
           N = VS.nop || 1,
           bh = 20 * s + 14,
           x = oxc;
@@ -1880,7 +2044,11 @@
             x.textAlign = "left";
             x.font = "700 10px system-ui";
           }
-          if (en && o.peer === tgt && state === "play") {
+          if (
+            VS.dead
+              ? state === "watch" && o.peer === VS.watch
+              : en && o.peer === tgt
+          ) {
             x.strokeStyle = "#fff";
             x.lineWidth = 2;
             x.strokeRect(1, y + 15, s * 10 - 2, s * 20 - 2);
@@ -1894,8 +2062,179 @@
             others()[
               Math.floor((e.clientY - r.top) / (20 * (VS.ocs || 6) + 14))
             ];
-        if (o && team(o.peer) !== team(ME())) tgt = o.peer;
+        if (!o) return;
+        if (VS.dead) VS.watch = o.peer;
+        else if (team(o.peer) !== team(ME())) tgt = o.peer;
       };
+      function wp(os) {
+        let o = os.find((x) => x.peer === VS.watch);
+        if (!o) {
+          o =
+            os.find((x) => !(x.presence.ko && x.presence.rn === mep.rn)) ||
+            os[0];
+          if (o) VS.watch = o.peer;
+        }
+        return o;
+      }
+      function deaths() {
+        const os = others();
+        return part
+          .filter((s) => s !== ME())
+          .reduce((n, s) => {
+            const o = os.find((x) => x.peer === s);
+            return (
+              n + (!o || (o.presence.ko && o.presence.rn === mep.rn) ? 1 : 0)
+            );
+          }, 0);
+      }
+      function vsGI() {
+        if (VS.dead)
+          return Math.max(120, 650 * Math.pow(0.92, (LB.ln / 5) | 0));
+        return Math.max(
+          40,
+          Math.max(60, 800 * Math.pow(0.86, level - 1)) *
+            Math.pow(0.75, deaths()),
+        );
+      }
+      const lbGrid = () =>
+        Array.from({ length: 20 }, (_, y) =>
+          Array.from({ length: 20 }, (_, x) => +LB.g[y * 20 + x]),
+        );
+      function lbSync() {
+        G = lbGrid();
+        if (!cur) return;
+        while (hit(cur.m, cur.x, cur.y) && cur.y > -3) cur.y--;
+        if (hit(cur.m, cur.x, cur.y)) spawn();
+      }
+      function lbEnter() {
+        NC = 20;
+        document.body.classList.add("lbw");
+        RNG = (n) => (Math.random() * n) | 0;
+        q = [];
+        held = null;
+        canHold = true;
+        fxp = [];
+        flashes = [];
+        acc = 0;
+        lockT = 0;
+        resets = 0;
+        pend = 0;
+        G = lbGrid();
+        bag();
+        state = "play";
+        layout();
+        spawn();
+        pops.push({ txt: "LOSERS BOARD", t: 0 });
+      }
+      function lbLock() {
+        const c = [];
+        cur.m.forEach((r, a) =>
+          r.forEach((v, b) => {
+            if (v) {
+              const y = cur.y + a,
+                x = cur.x + b;
+              if (y >= 0 && y < 20 && x >= 0 && x < 20) {
+                c.push([x, y]);
+                G[y][x] = cur.t + 1;
+              }
+            }
+          }),
+        );
+        SFX.lock();
+        if (c.length === 4 && RM) RM.send("lock", { c, k: cur.t + 1 });
+        canHold = true;
+        lockT = 0;
+        resets = 0;
+        acc = 0;
+        spawn();
+      }
+      function vsToggle() {
+        if (!VS.dead) return;
+        if (state === "watch") {
+          state = "play";
+          NC = 20;
+          document.body.classList.add("lbw");
+          layout();
+          lbSync();
+        } else {
+          state = "watch";
+          NC = 10;
+          document.body.classList.remove("lbw");
+          layout();
+        }
+      }
+      function onMsg(from, t, d) {
+        if (!VS.on || !d) return;
+        if (t === "lock" && ME() === 0) hostLock(from, d);
+        else if (t === "lb") applyLb(d);
+      }
+      function hostLock(from, d) {
+        if (!Array.isArray(d.c) || d.c.length !== 4) return;
+        const g = LB.g.split("");
+        for (const p of d.c) {
+          if (
+            !Array.isArray(p) ||
+            !Number.isInteger(p[0]) ||
+            !Number.isInteger(p[1]) ||
+            p[0] < 0 ||
+            p[0] > 19 ||
+            p[1] < 0 ||
+            p[1] > 19 ||
+            g[p[1] * 20 + p[0]] !== "0"
+          )
+            return;
+        }
+        const k = String(Math.min(8, Math.max(1, d.k | 0)));
+        for (const p of d.c) g[p[1] * 20 + p[0]] = k;
+        const rows = [];
+        for (let y = 0; y < 20; y++)
+          rows.push(g.slice(y * 20, y * 20 + 20).join(""));
+        const keep = rows.filter((r) => r.includes("0")),
+          n = 20 - keep.length,
+          z = "0".repeat(20);
+        while (keep.length < 20) keep.unshift(z);
+        let rs = 0;
+        if (keep.slice(0, 3).some((r) => r !== z)) {
+          for (let i = 0; i < 20; i++) keep[i] = z;
+          rs = 1;
+        }
+        RM.bcast("lb", {
+          g: keep.join(""),
+          sc: LB.sc + [0, 100, 300, 500, 800][n] * (1 + ((LB.ln / 10) | 0)) + 4,
+          ln: LB.ln + n,
+          v: LB.v + 1,
+          n,
+          by: from,
+          rs,
+        });
+      }
+      function applyLb(d) {
+        if (
+          typeof d.g !== "string" ||
+          d.g.length !== 400 ||
+          !/^[0-8]+$/.test(d.g) ||
+          !(d.v > LB.v)
+        )
+          return;
+        LB = { g: d.g, sc: d.sc | 0, ln: d.ln | 0, v: d.v };
+        if (VS.dead && state === "play") {
+          lbSync();
+          if (d.rs) {
+            pops.push({ txt: "BOARD RESET", t: 0 });
+            shake = 6;
+          } else if (d.n > 0) {
+            pops.push({
+              txt:
+                ["", "SINGLE", "DOUBLE", "TRIPLE", "TETRIS!"][d.n] +
+                " \u00b7 " +
+                nm(d.by),
+              t: 0,
+            });
+            SFX.clear(d.n, 1);
+            shake = Math.max(shake, d.n * 2);
+          }
+        }
+      }
       $("#vb").onclick = () => {
         ac();
         vsMenu();
@@ -1920,6 +2259,10 @@
           e.preventDefault();
         if (document.activeElement && document.activeElement !== document.body)
           document.activeElement.blur();
+        if (k === "v" && VS.on && VS.dead) {
+          vsToggle();
+          return;
+        }
         if (k === "p" || k === "Escape") {
           $("#pz").click();
           return;
