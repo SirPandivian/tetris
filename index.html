@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <title>Tetris</title>
+    <title>Tetris Versus</title>
     <style>
       :root {
         --bg: #eceaf6;
@@ -373,6 +373,7 @@
       ><button data-a="rot" class="k">↻</button
       ><button data-a="hd" class="k">⤓</button>
     </div>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script>
       const $ = (s) => document.querySelector(s),
         rnd = (n) => (Math.random() * n) | 0;
@@ -1189,7 +1190,7 @@
                       (Math.random() * 32) | 0
                     ],
                 ).join("");
-                vsEnter();
+                vsEnter(true);
               },
             ],
             ["Join room", vsJoinUI],
@@ -1208,7 +1209,7 @@
                 code = ($("#vi").value || "")
                   .toUpperCase()
                   .replace(/[^A-Z0-9]/g, "");
-                if (code.length >= 3) vsEnter();
+                if (code.length >= 3) vsEnter(false);
               },
             ],
             ["Back", vsMenu, "#555"],
@@ -1220,17 +1221,110 @@
           i && i.focus();
         }, 60);
       }
-      async function vsEnter() {
+      function vsNet(code, host) {
+        return new Promise((resolve, reject) => {
+          if (!window.Peer) return reject("nopeer");
+          let conn = null,
+            remote = {},
+            local = {},
+            subs = [],
+            pr = null,
+            done = false;
+          const emit = () =>
+            subs.forEach((f) => {
+              try {
+                f();
+              } catch (e) {}
+            });
+          const api = {
+            peers: () =>
+              conn && conn.open
+                ? [{ peer: "r", sameTab: false, presence: remote }]
+                : [],
+            presence: (p) => {
+              Object.assign(local, p);
+              if (conn && conn.open) conn.send({ p });
+              return Promise.resolve();
+            },
+            onPeers: (f) => {
+              subs.push(f);
+              return () => {
+                subs = subs.filter((x) => x !== f);
+              };
+            },
+            leave: () => {
+              try {
+                conn && conn.close();
+              } catch (e) {}
+              try {
+                pr && pr.destroy();
+              } catch (e) {}
+            },
+          };
+          const wire = (c) => {
+            conn = c;
+            c.on("open", () => {
+              c.send({ p: local, full: 1 });
+              if (!done) {
+                done = true;
+                resolve(api);
+              }
+              emit();
+            });
+            c.on("data", (d) => {
+              if (d && d.p) {
+                if (d.full) remote = {};
+                Object.assign(remote, d.p);
+                emit();
+              }
+            });
+            c.on("close", () => {
+              remote = {};
+              emit();
+            });
+            c.on("error", () => {});
+          };
+          if (host) {
+            pr = new Peer("tvs-" + code.toLowerCase());
+            pr.on("open", () => {
+              done = true;
+              resolve(api);
+            });
+            pr.on("connection", (c) => {
+              if (conn && conn.open) {
+                c.close();
+                return;
+              }
+              wire(c);
+            });
+            pr.on("error", (e) => {
+              if (!done) reject(e.type);
+            });
+          } else {
+            pr = new Peer();
+            pr.on("open", () => {
+              wire(pr.connect("tvs-" + code.toLowerCase(), { reliable: true }));
+              setTimeout(() => {
+                if (!done) reject("timeout");
+              }, 12000);
+            });
+            pr.on("error", (e) => {
+              if (!done) reject(e.type);
+            });
+          }
+        });
+      }
+      async function vsEnter(host) {
         vshow("Connecting…", "Room " + code, []);
         try {
-          const r = await claude.use("room");
-          if (!r) throw 0;
-          RM = await r.join("tv-" + code.toLowerCase());
+          RM = await vsNet(code, host);
         } catch (e) {
           RM = null;
           vshow(
-            "Versus unavailable",
-            "Online play needs this page opened in Claude by signed-in people it is shared with.",
+            "Couldn\u2019t connect",
+            host
+              ? "Could not create the room. Go back and try again."
+              : "Room not found. Check the code, and make sure your friend created the room first.",
             [["Back", vsMenu, "#555"]],
           );
           return;
