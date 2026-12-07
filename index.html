@@ -307,6 +307,16 @@
         align-items: center;
         margin-top: 8px;
       }
+      #vpw {
+        font: 600 17px system-ui;
+        text-align: center;
+        width: 200px;
+        padding: 9px;
+        border-radius: 10px;
+        border: 2px solid var(--gl);
+        background: var(--card);
+        color: var(--ink);
+      }
       #vi {
         font: 700 26px system-ui;
         text-align: center;
@@ -363,7 +373,7 @@
         </div>
       </div>
       <div id="side">
-        <small id="ol">OPPONENT</small><canvas id="oc"></canvas>
+        <small id="ol">OTHERS</small><canvas id="oc"></canvas>
       </div>
     </div>
     <div class="ctl" id="ctl">
@@ -788,21 +798,30 @@
       }
       function blk(c, x, y, s, col, al = 1) {
         c.globalAlpha = al;
-        const p = Math.max(1, s * 0.06),
-          w = s - 2 * p;
-        c.beginPath();
-        rr(c, x + p, y + p, w, w, s * 0.2);
+        const b = Math.max(2, Math.round(s * 0.16));
         c.fillStyle = col;
+        c.fillRect(x, y, s, s);
+        c.fillStyle = "rgba(255,255,255,.5)";
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(x + s, y);
+        c.lineTo(x + s - b, y + b);
+        c.lineTo(x + b, y + b);
+        c.lineTo(x + b, y + s - b);
+        c.lineTo(x, y + s);
         c.fill();
-        const g = c.createLinearGradient(x, y, x, y + s);
-        g.addColorStop(0, "rgba(255,255,255,.5)");
-        g.addColorStop(0.45, "rgba(255,255,255,.02)");
-        g.addColorStop(1, "rgba(0,0,0,.32)");
-        c.fillStyle = g;
+        c.fillStyle = "rgba(0,0,0,.38)";
+        c.beginPath();
+        c.moveTo(x + s, y);
+        c.lineTo(x + s, y + s);
+        c.lineTo(x, y + s);
+        c.lineTo(x + b, y + s - b);
+        c.lineTo(x + s - b, y + s - b);
+        c.lineTo(x + s - b, y + b);
         c.fill();
-        c.strokeStyle = "rgba(255,255,255,.28)";
+        c.strokeStyle = "rgba(0,0,0,.45)";
         c.lineWidth = 1;
-        c.stroke();
+        c.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
         c.globalAlpha = 1;
       }
       function mini() {
@@ -860,11 +879,15 @@
         const bh = document.body.clientHeight || vh,
           hh = $("#hud").offsetHeight || 76,
           ch = $("#ctl").offsetHeight || 70;
+        const nop = VS.nop || 1,
+          ra = nop > 2 ? 0.3 : 0.45;
         cs = Math.max(
           14,
           Math.min(
             36,
-            Math.floor((vw - 12 - (VS.on ? 10 : 0)) / (VS.on ? 15 : 10)),
+            Math.floor(
+              (vw - 12 - (VS.on ? 10 : 0)) / (VS.on ? 10.6 + 10 * ra : 10),
+            ),
             Math.floor(
               (bh - 20 - hh - 8 - ch - 12 - 6 - (VS.on ? 26 : 0)) / 20,
             ),
@@ -881,8 +904,11 @@
           cv.style.height = h + "px";
         };
         set(bc, cs * 10, cs * 20);
-        VS.ocs = Math.floor(cs * 0.45);
-        set(oc, VS.ocs * 10, VS.ocs * 20);
+        VS.ocs = Math.max(
+          4,
+          Math.floor(Math.min(cs * ra, (20 * cs - 14 * nop) / nop / 20)),
+        );
+        set(oc, VS.ocs * 10, 20 * cs);
         set(hc, 4 * m, 3 * m);
         set(nc, 12 * m, 3 * m);
         $("#hud").style.width =
@@ -1099,47 +1125,71 @@
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
       };
+      const fresh = () => ({
+        rn: 1,
+        rdy: false,
+        go: false,
+        ko: false,
+        sent: {},
+        w: 0,
+      });
       let RM = null,
         code = "",
-        mep = { rn: 1, rdy: false, go: false, ko: false, sent: 0, w: 0 },
-        seenSent = 0,
+        mep = fresh(),
+        seen = {},
         pend = 0,
         cdT = 0,
         sendT = 0,
         vbT = 0,
-        gone = 0,
         seed0 = 0,
         b2b = false,
         res = "",
-        uiK = "";
-      const opp = () =>
-          RM
-            ? RM.peers()
-                .filter((p) => !p.sameTab)
-                .sort((x, y) => (x.peer < y.peer ? -1 : 1))[0] || null
-            : null,
-        op = () => {
-          const p = opp();
-          return p ? p.presence : null;
-        };
+        uiK = "",
+        tgt = -1,
+        part = [],
+        pwTxt = "";
+      const CFG = { n: 2, mode: "ffa" },
+        CF = () => (RM ? RM.cfg : CFG),
+        ME = () => (RM ? RM.me : 0),
+        team = (s) => (CF().mode === "teams" ? s % 2 : s),
+        lbl = (s) =>
+          "P" + (s + 1) + (CF().mode === "teams" ? (s % 2 ? "B" : "A") : "");
+      const others = () =>
+        RM ? RM.peers().sort((a, b) => a.peer - b.peer) : [];
       const pres = (p) => {
         Object.assign(mep, p);
         if (RM) RM.presence(p).catch(() => {});
       };
+      async function hsh(s) {
+        try {
+          const b = await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(s),
+          );
+          return [...new Uint8Array(b)]
+            .map((x) => x.toString(16).padStart(2, "0"))
+            .join("");
+        } catch (e) {
+          return s;
+        }
+      }
       function vshow(h, p, btns, inp) {
         $("#vh").textContent = h;
         $("#vp").textContent = p;
         const a = $("#va");
         a.innerHTML = "";
-        if (inp) {
-          const i = document.createElement("input");
-          i.id = "vi";
-          i.maxLength = 4;
-          i.placeholder = "CODE";
-          i.autocomplete = "off";
-          i.autocapitalize = "characters";
-          a.appendChild(i);
-        }
+        (inp === true ? [{ id: "vi", ph: "CODE", max: 4 }] : inp || []).forEach(
+          (d) => {
+            const i = document.createElement("input");
+            i.id = d.id;
+            i.maxLength = d.max;
+            i.placeholder = d.ph;
+            i.value = d.val || "";
+            i.autocomplete = "off";
+            i.autocapitalize = d.id === "vi" ? "characters" : "off";
+            a.appendChild(i);
+          },
+        );
         btns.forEach(([t, f, c]) => {
           const b = document.createElement("button");
           b.className = "btn";
@@ -1163,12 +1213,15 @@
           RM = null;
         }
         VS.on = false;
+        VS.nop = 1;
         document.body.classList.remove("vs");
         res = "";
         uiK = "";
-        mep = { rn: 1, rdy: false, go: false, ko: false, sent: 0, w: 0 };
+        mep = fresh();
         state = "ready";
         pend = 0;
+        tgt = -1;
+        part = [];
       }
       function vsHome() {
         $("#vo").classList.add("off");
@@ -1177,13 +1230,46 @@
       function vsMenu() {
         vsLeave();
         layout();
+        vshow("VERSUS", "Play online with 2\u20134 players.", [
+          ["Create room", vsCreateUI],
+          ["Join room", vsJoinUI],
+          ["Back", vsHome, "#555"],
+        ]);
+      }
+      function vsCreateUI() {
+        const keep = () => {
+          pwTxt = ($("#vpw") || {}).value || "";
+        };
         vshow(
-          "VERSUS",
-          "Race a friend head to head.\nClear lines to send garbage!",
+          "NEW ROOM",
+          CFG.mode === "teams"
+            ? "Teams 2v2: 1st and 3rd to join vs 2nd and 4th.\nHost is on the 1st team."
+            : "Free for all: last player standing wins.",
           [
             [
-              "Create room",
+              "Players: " + CFG.n,
               () => {
+                keep();
+                CFG.n = (CFG.n % 3) + 2;
+                if (CFG.n !== 4) CFG.mode = "ffa";
+                vsCreateUI();
+              },
+            ],
+            [
+              "Mode: " + (CFG.mode === "ffa" ? "Free for all" : "Teams 2v2"),
+              () => {
+                keep();
+                if (CFG.mode === "ffa") {
+                  CFG.mode = "teams";
+                  CFG.n = 4;
+                } else CFG.mode = "ffa";
+                vsCreateUI();
+              },
+            ],
+            [
+              "Create",
+              () => {
+                keep();
                 code = Array.from(
                   { length: 4 },
                   () =>
@@ -1191,12 +1277,12 @@
                       (Math.random() * 32) | 0
                     ],
                 ).join("");
-                vsEnter(true);
+                vsEnter(true, pwTxt);
               },
             ],
-            ["Join room", vsJoinUI],
-            ["Back", vsHome, "#555"],
+            ["Back", vsMenu, "#555"],
           ],
+          [{ id: "vpw", ph: "Password (optional)", max: 16, val: pwTxt }],
         );
       }
       function vsJoinUI() {
@@ -1210,41 +1296,57 @@
                 code = ($("#vi").value || "")
                   .toUpperCase()
                   .replace(/[^A-Z0-9]/g, "");
-                if (code.length >= 3) vsEnter(false);
+                pwTxt = $("#vpw").value || "";
+                if (code.length >= 3) vsEnter(false, pwTxt);
               },
             ],
             ["Back", vsMenu, "#555"],
           ],
-          true,
+          [
+            { id: "vi", ph: "CODE", max: 4 },
+            { id: "vpw", ph: "Password (if any)", max: 16 },
+          ],
         );
         setTimeout(() => {
           const i = $("#vi");
           i && i.focus();
         }, 60);
       }
-      function vsNet(code, host) {
+      function vsNet(code, host, cfg, ph) {
         return new Promise((resolve, reject) => {
           if (!window.Peer) return reject("nopeer");
-          let conn = null,
-            remote = {},
-            local = {},
-            subs = [],
+          const local = {};
+          let subs = [],
             pr = null,
-            done = false;
+            done = false,
+            others = {},
+            conns = {},
+            hc = null;
           const emit = () =>
-            subs.forEach((f) => {
+              subs.forEach((f) => {
+                try {
+                  f();
+                } catch (e) {}
+              }),
+            send = (c, m) => {
               try {
-                f();
+                c && c.open && c.send(m);
               } catch (e) {}
-            });
+            };
           const api = {
+            cfg,
+            me: 0,
             peers: () =>
-              conn && conn.open
-                ? [{ peer: "r", sameTab: false, presence: remote }]
-                : [],
+              Object.keys(others).map((s) => ({
+                peer: +s,
+                sameTab: false,
+                presence: others[s],
+              })),
             presence: (p) => {
               Object.assign(local, p);
-              if (conn && conn.open) conn.send({ p });
+              if (host)
+                Object.values(conns).forEach((c) => send(c, { s: 0, p }));
+              else send(hc, { p });
               return Promise.resolve();
             },
             onPeers: (f) => {
@@ -1255,85 +1357,151 @@
             },
             leave: () => {
               try {
-                conn && conn.close();
-              } catch (e) {}
-              try {
                 pr && pr.destroy();
               } catch (e) {}
             },
           };
-          const wire = (c) => {
-            conn = c;
-            c.on("open", () => {
-              c.send({ p: local, full: 1 });
-              if (!done) {
-                done = true;
-                resolve(api);
-              }
-              emit();
+          const relay = (slot, p) =>
+            Object.entries(conns).forEach(([s, c]) => {
+              if (+s !== slot) send(c, { s: slot, p });
             });
-            c.on("data", (d) => {
-              if (d && d.p) {
-                if (d.full) remote = {};
-                Object.assign(remote, d.p);
-                emit();
-              }
-            });
-            c.on("close", () => {
-              remote = {};
-              emit();
-            });
-            c.on("error", () => {});
-          };
           if (host) {
             pr = new Peer("tvs-" + code.toLowerCase());
             pr.on("open", () => {
               done = true;
               resolve(api);
             });
-            pr.on("connection", (c) => {
-              if (conn && conn.open) {
-                c.close();
-                return;
-              }
-              wire(c);
-            });
             pr.on("error", (e) => {
               if (!done) reject(e.type);
             });
+            pr.on("connection", (c) => {
+              let slot = -1;
+              const deny = (r) => {
+                send(c, { deny: r });
+                setTimeout(() => {
+                  try {
+                    c.close();
+                  } catch (e) {}
+                }, 300);
+              };
+              c.on("data", (d) => {
+                if (!d) return;
+                if (slot < 0) {
+                  if (!d.hello) return;
+                  const started =
+                    local.go ||
+                    local.rn > 1 ||
+                    Object.values(others).some((p) => p.go || p.rn > 1);
+                  if (d.hello.pw !== ph) return deny("pw");
+                  if (Object.keys(conns).length + 1 >= cfg.n)
+                    return deny("full");
+                  if (started) return deny("busy");
+                  slot = 1;
+                  while (conns[slot]) slot++;
+                  conns[slot] = c;
+                  others[slot] = {};
+                  const roster = { 0: local };
+                  Object.keys(others).forEach((s) => {
+                    if (+s !== slot) roster[s] = others[s];
+                  });
+                  send(c, { welcome: { slot, cfg, roster } });
+                  relay(slot, {});
+                  emit();
+                  return;
+                }
+                if (d.p) {
+                  Object.assign(others[slot], d.p);
+                  relay(slot, d.p);
+                  emit();
+                }
+              });
+              c.on("close", () => {
+                if (slot > 0 && conns[slot] === c) {
+                  delete conns[slot];
+                  delete others[slot];
+                  Object.values(conns).forEach((cc) =>
+                    send(cc, { left: slot }),
+                  );
+                  emit();
+                }
+              });
+              c.on("error", () => {});
+            });
           } else {
             pr = new Peer();
+            pr.on("error", (e) => {
+              if (!done) reject(e.type);
+            });
             pr.on("open", () => {
-              wire(pr.connect("tvs-" + code.toLowerCase(), { reliable: true }));
+              hc = pr.connect("tvs-" + code.toLowerCase(), { reliable: true });
+              hc.on("open", () => send(hc, { hello: { pw: ph } }));
+              hc.on("data", (d) => {
+                if (!d) return;
+                if (d.deny) {
+                  if (!done) reject(d.deny);
+                  return;
+                }
+                if (d.welcome) {
+                  api.me = d.welcome.slot;
+                  api.cfg = d.welcome.cfg;
+                  Object.entries(d.welcome.roster).forEach(
+                    ([s, p]) => (others[s] = { ...p }),
+                  );
+                  if (!done) {
+                    done = true;
+                    resolve(api);
+                  }
+                  emit();
+                  return;
+                }
+                if (d.left !== undefined) {
+                  delete others[d.left];
+                  emit();
+                  return;
+                }
+                if (d.s !== undefined && d.p) {
+                  others[d.s] = Object.assign(others[d.s] || {}, d.p);
+                  emit();
+                }
+              });
+              hc.on("close", () => {
+                others = {};
+                emit();
+              });
+              hc.on("error", () => {});
               setTimeout(() => {
                 if (!done) reject("timeout");
               }, 12000);
             });
-            pr.on("error", (e) => {
-              if (!done) reject(e.type);
-            });
           }
         });
       }
-      async function vsEnter(host) {
-        vshow("Connecting…", "Room " + code, []);
+      async function vsEnter(host, pw) {
+        vshow("Connecting\u2026", "Room " + code, []);
         try {
-          RM = await vsNet(code, host);
+          const ph = pw ? await hsh(code + ":" + pw) : "";
+          RM = await vsNet(code, host, { ...CFG }, ph);
         } catch (e) {
           RM = null;
           vshow(
             "Couldn\u2019t connect",
-            host
-              ? "Could not create the room. Go back and try again."
-              : "Room not found. Check the code, and make sure your friend created the room first.",
+            {
+              pw: "Wrong password.",
+              full: "That room is full.",
+              busy: "That match has already started.",
+            }[e] ||
+              (host
+                ? "Could not create the room. Go back and try again."
+                : "Room not found. Check the code, and make sure the host created the room first."),
             [["Back", vsMenu, "#555"]],
           );
           return;
         }
         VS.on = true;
+        VS.nop = RM.cfg.n - 1;
         document.body.classList.add("vs");
         seed0 = [...code].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7);
-        mep = { rn: 1, rdy: false, go: false, ko: false, sent: 0, w: 0 };
+        mep = fresh();
         pres({ ...mep, b: "", sc: 0, pd: 0 });
         G = Array.from({ length: 20 }, () => Array(10).fill(0));
         state = "ready";
@@ -1344,45 +1512,88 @@
         vsPeers();
       }
       function vsPeers() {
-        if (!VS.on || state === "play" || state === "count") return;
-        const o = op();
-        let k = !o ? "wait" : mep.rdy ? "rdy" : res ? "res" + res : "join";
-        if (k === uiK) return;
-        uiK = k;
-        if (k === "wait")
+        if (!VS.on || state === "play" || state === "count" || state === "spec")
+          return;
+        const os = others(),
+          n = os.length + 1,
+          need = CF().n,
+          tm = CF().mode === "teams";
+        const key =
+          n < 2
+            ? "wait"
+            : mep.rdy
+              ? "rdy" + os.filter((o) => o.presence.rdy).length + "/" + n
+              : res
+                ? "res" + res + n
+                : "join" + n;
+        if (key === uiK) return;
+        uiK = key;
+        const info =
+          "Room " +
+          code +
+          " \u00b7 " +
+          n +
+          "/" +
+          need +
+          " players\n" +
+          (tm
+            ? "Teams 2v2 \u00b7 you are " + (ME() % 2 ? "Team B" : "Team A")
+            : "Free for all") +
+          " \u00b7 first to 2 wins";
+        if (n < 2)
           vshow(
-            "Room " + code,
-            "Waiting for opponent…\nGive them this code: " +
-              code +
-              "\n(Versus online → Join room)",
+            "Waiting for players\u2026",
+            info + "\nGive them the code: " + code,
             [["Leave", vsMenu, "#555"]],
           );
-        else if (k === "join")
-          vshow("Opponent is here!", "Room " + code + " · first to 2 wins", [
+        else if (mep.rdy)
+          vshow(
+            "Waiting\u2026",
+            info +
+              "\n" +
+              (tm && n < need
+                ? "Waiting for " + (need - n) + " more player(s)"
+                : os.filter((o) => o.presence.rdy).length +
+                  1 +
+                  "/" +
+                  n +
+                  " ready"),
+            [["Leave", vsMenu, "#555"]],
+          );
+        else if (res) vsResult();
+        else
+          vshow(
+            n + " players here",
+            info +
+              (tm && n < need
+                ? "\nWaiting for " + (need - n) + " more player(s)"
+                : "\nTap Ready when everyone is in"),
             [
-              "Ready!",
-              () => {
-                pres({ rdy: true });
-                uiK = "";
-                vsPeers();
-              },
+              [
+                "Ready!",
+                () => {
+                  pres({ rdy: true });
+                  uiK = "";
+                  vsPeers();
+                },
+              ],
+              ["Leave", vsMenu, "#555"],
             ],
-            ["Leave", vsMenu, "#555"],
-          ]);
-        else if (k === "rdy")
-          vshow("Waiting…", "Waiting for the other player to be ready", [
-            ["Leave", vsMenu, "#555"],
-          ]);
-        else vsResult();
+          );
       }
       function vsResult() {
-        const o = op() || {},
-          mw = mep.w,
-          ow = o.w || 0,
-          mo = mw >= 2 || ow >= 2;
+        const all = [
+            { s: ME(), w: mep.w },
+            ...others().map((o) => ({ s: o.peer, w: o.presence.w || 0 })),
+          ].sort((a, b) => a.s - b.s),
+          mo = all.some((a) => a.w >= 2),
+          tm = CF().mode === "teams";
+        const iWon = all.some(
+          (a) => a.w >= 2 && (a.s === ME() || (tm && a.s % 2 === ME() % 2)),
+        );
         vshow(
           mo
-            ? mw >= 2
+            ? iWon
               ? "YOU WIN THE MATCH!"
               : "YOU LOST THE MATCH"
             : res === "win"
@@ -1390,12 +1601,9 @@
               : res === "lose"
                 ? "ROUND LOST"
                 : "DRAW",
-          "You " +
-            mw +
-            " – " +
-            ow +
-            " Opponent" +
-            (mo ? "" : "\nFirst to 2 wins"),
+          all
+            .map((a) => (a.s === ME() ? "You" : lbl(a.s)) + " " + a.w)
+            .join("  \u00b7  ") + (mo ? "" : "\nFirst to 2 wins"),
           [
             [
               mo ? "Rematch" : "Next round",
@@ -1405,7 +1613,7 @@
                   rdy: true,
                   go: false,
                   ko: false,
-                  sent: 0,
+                  sent: {},
                   b: "",
                   sc: 0,
                   pd: 0,
@@ -1442,34 +1650,31 @@
         lockT = 0;
         resets = 0;
         pend = 0;
-        seenSent = 0;
+        seen = {};
         b2b = false;
+        part = [ME(), ...others().map((o) => o.peer)];
         bag();
         spawn();
         upd();
         state = "count";
         cdT = 3.2;
-        pres({ go: true, ko: false, sent: 0 });
+        pres({ go: true, ko: false, sent: {} });
       }
       function vsOver() {
-        state = "over";
+        state = "spec";
         SFX.over();
         vib([60, 40, 60]);
-        const o = op();
-        res = o && o.ko && o.rn === mep.rn ? "draw" : "lose";
-        pres({ ko: true, go: false, rdy: false, b: enc() });
-        setTimeout(() => {
-          uiK = "";
-          vsPeers();
-        }, 900);
+        pres({ ko: true, b: enc() });
       }
-      function vsWin() {
-        if (state !== "play") return;
+      function vsResolve(win) {
         state = "over";
-        res = "win";
-        pres({ w: mep.w + 1, go: false, rdy: false });
-        SFX.up();
-        vib([30, 30, 60]);
+        res = win == null ? "draw" : win === team(ME()) ? "win" : "lose";
+        if (res === "win") {
+          pres({ w: mep.w + 1 });
+          SFX.up();
+          vib([30, 30, 60]);
+        }
+        pres({ go: false, rdy: false });
         setTimeout(() => {
           uiK = "";
           vsPeers();
@@ -1502,6 +1707,16 @@
         shake = Math.max(shake, k * 2);
         SFX.hard();
       }
+      function curTgt() {
+        const en = others().filter(
+          (o) =>
+            team(o.peer) !== team(ME()) &&
+            !(o.presence.ko && o.presence.rn === mep.rn),
+        );
+        if (!en.length) return -1;
+        if (!en.some((o) => o.peer === tgt)) tgt = en[0].peer;
+        return tgt;
+      }
       function vsAfterLock(n) {
         if (n) {
           let atk =
@@ -1519,8 +1734,11 @@
           pend -= c;
           atk -= c;
           if (atk > 0) {
-            pres({ sent: mep.sent + atk });
-            pops.push({ txt: "+" + atk + " ATTACK", t: 0 });
+            const t = curTgt();
+            if (t >= 0) {
+              pres({ sent: { ...mep.sent, [t]: (mep.sent[t] || 0) + atk } });
+              pops.push({ txt: "+" + atk + " ATTACK", t: 0 });
+            }
           }
         } else if (pend > 0) {
           const k = Math.min(pend, 8);
@@ -1529,39 +1747,57 @@
         }
       }
       function vsTick(dt) {
-        const o = op();
+        const os = others();
         if ((vbT += dt) > 0.25) {
           vbT = 0;
           $("#vsb").textContent =
             "ROOM " +
             code +
-            " · You " +
-            mep.w +
-            " – " +
-            ((o && o.w) || 0) +
-            " Opp";
-          $("#ol").textContent = "OPP · " + ((o && o.sc) || 0);
+            " \u00b7 " +
+            [
+              { s: ME(), w: mep.w },
+              ...os.map((o) => ({ s: o.peer, w: o.presence.w || 0 })),
+            ]
+              .sort((a, b) => a.s - b.s)
+              .map((a) => (a.s === ME() ? "You" : lbl(a.s)) + " " + a.w)
+              .join(" \u00b7 ");
         }
         if (state === "ready" || state === "over") {
-          if (mep.rdy && o && o.rdy && o.rn === mep.rn) vsStart();
+          if (
+            mep.rdy &&
+            os.length &&
+            os.every((o) => o.presence.rdy && o.presence.rn === mep.rn) &&
+            (CF().mode !== "teams" || os.length === 3)
+          )
+            vsStart();
           return;
         }
-        if (!o) {
-          if ((gone += dt) > 4 && state === "play") vsWin();
-        } else gone = 0;
         if (state === "count") {
           if ((cdT -= dt) <= 0) state = "play";
           return;
         }
+        const alive = part.filter((s) => {
+          if (s === ME()) return state === "play";
+          const o = os.find((x) => x.peer === s);
+          return o && !(o.presence.ko && o.presence.rn === mep.rn);
+        });
+        if (new Set(alive.map(team)).size <= 1) {
+          vsResolve(alive.length ? team(alive[0]) : null);
+          return;
+        }
         if (state === "play") {
-          if (o && o.rn === mep.rn) {
-            if (o.sent > seenSent) {
-              pend += o.sent - seenSent;
-              seenSent = o.sent;
-              tone(100, 0.25, "sawtooth", 0.06, 0, 55);
+          os.forEach((o) => {
+            const p = o.presence;
+            if (p.rn === mep.rn) {
+              const v = (p.sent && p.sent[ME()]) || 0,
+                sn = seen[o.peer] || 0;
+              if (v > sn) {
+                pend += v - sn;
+                seen[o.peer] = v;
+                tone(100, 0.25, "sawtooth", 0.06, 0, 55);
+              }
             }
-            if (o.ko) vsWin();
-          }
+          });
           if ((sendT += dt) > 0.12) {
             sendT = 0;
             pres({ b: enc(), sc: score, pd: pend });
@@ -1583,40 +1819,83 @@
           c.fillText(n > 0 ? n : "GO!", W / 2, H * 0.45);
           c.globalAlpha = 1;
         }
-        const o = op(),
-          s = VS.ocs || 10,
+        if (state === "spec") {
+          c.fillStyle = "rgba(0,0,0,.45)";
+          c.fillRect(0, 0, W, H);
+          c.fillStyle = "#fff";
+          c.textAlign = "center";
+          c.font = "800 " + cs * 1.4 + "px system-ui";
+          c.fillText("K.O.", W / 2, H / 2);
+        }
+        const os = others(),
+          s = VS.ocs || 6,
+          N = VS.nop || 1,
+          bh = 20 * s + 14,
           x = oxc;
         x.setTransform(dpr, 0, 0, dpr, 0, 0);
-        x.fillStyle = BG;
-        x.fillRect(0, 0, s * 10, s * 20);
-        const b = o && o.b;
-        if (b && b.length === 200)
-          for (let i = 0; i < 200; i++) {
-            const v = +b[i];
-            if (v) {
-              x.fillStyle = COLS[v - 1];
-              x.fillRect(
-                (i % 10) * s + 0.5,
-                ((i / 10) | 0) * s + 0.5,
-                s - 1,
-                s - 1,
-              );
+        x.clearRect(0, 0, s * 10 + 4, 20 * cs + 4);
+        x.textAlign = "left";
+        x.font = "700 10px system-ui";
+        for (let i = 0; i < N; i++) {
+          const o = os[i],
+            y = i * bh;
+          x.fillStyle = BG;
+          x.fillRect(0, y + 14, s * 10, s * 20);
+          if (!o) continue;
+          const p = o.presence,
+            en = team(o.peer) !== team(ME()),
+            b = p.b;
+          x.fillStyle =
+            CF().mode === "teams"
+              ? o.peer % 2
+                ? "#ff9f1a"
+                : "#4cc9f0"
+              : "#9c9bc4";
+          x.fillText(lbl(o.peer) + " \u00b7 " + (p.sc || 0), 2, y + 11);
+          if (b && b.length === 200)
+            for (let k = 0; k < 200; k++) {
+              const v = +b[k];
+              if (v) {
+                x.fillStyle = COLS[v - 1];
+                x.fillRect(
+                  (k % 10) * s + 0.5,
+                  y + 14 + ((k / 10) | 0) * s + 0.5,
+                  s - 1,
+                  s - 1,
+                );
+              }
             }
+          if (p.pd) {
+            const h = Math.min(p.pd, 20) * s;
+            x.fillStyle = "#ff4757";
+            x.fillRect(0, y + 14 + s * 20 - h, 3, h);
           }
-        if (o && o.pd) {
-          const h = Math.min(o.pd, 20) * s;
-          x.fillStyle = "#ff4757";
-          x.fillRect(0, s * 20 - h, 3, h);
-        }
-        if (o && o.ko && o.rn === mep.rn) {
-          x.fillStyle = "rgba(0,0,0,.55)";
-          x.fillRect(0, 0, s * 10, s * 20);
-          x.fillStyle = "#fff";
-          x.textAlign = "center";
-          x.font = "800 " + s * 1.6 + "px system-ui";
-          x.fillText("K.O.", s * 5, s * 10);
+          if (p.ko && p.rn === mep.rn) {
+            x.fillStyle = "rgba(0,0,0,.55)";
+            x.fillRect(0, y + 14, s * 10, s * 20);
+            x.fillStyle = "#fff";
+            x.textAlign = "center";
+            x.font = "800 " + Math.max(9, s * 1.5) + "px system-ui";
+            x.fillText("K.O.", s * 5, y + 14 + s * 10);
+            x.textAlign = "left";
+            x.font = "700 10px system-ui";
+          }
+          if (en && o.peer === tgt && state === "play") {
+            x.strokeStyle = "#fff";
+            x.lineWidth = 2;
+            x.strokeRect(1, y + 15, s * 10 - 2, s * 20 - 2);
+          }
         }
       }
+      oc.onpointerdown = (e) => {
+        if (!VS.on) return;
+        const r = oc.getBoundingClientRect(),
+          o =
+            others()[
+              Math.floor((e.clientY - r.top) / (20 * (VS.ocs || 6) + 14))
+            ];
+        if (o && team(o.peer) !== team(ME())) tgt = o.peer;
+      };
       $("#vb").onclick = () => {
         ac();
         vsMenu();
