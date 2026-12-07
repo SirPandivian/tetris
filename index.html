@@ -262,6 +262,63 @@
         min-height: 0;
         justify-content: center;
       }
+      .arena {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 8px;
+      }
+      #side {
+        display: none;
+        flex-direction: column;
+        gap: 4px;
+        align-items: center;
+      }
+      .vs #side {
+        display: flex;
+      }
+      #side small {
+        font-size: 10px;
+        letter-spacing: 1.5px;
+        color: var(--mut);
+      }
+      #oc {
+        display: block;
+        border-radius: 6px;
+        box-shadow: 0 0 0 2px var(--gl);
+      }
+      #vsb {
+        display: none;
+        font-weight: 700;
+        font-size: 13px;
+        margin-bottom: 6px;
+        color: var(--mut);
+      }
+      .vs #vsb {
+        display: block;
+      }
+      #vp {
+        white-space: pre-line;
+      }
+      #va {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        align-items: center;
+        margin-top: 8px;
+      }
+      #vi {
+        font: 700 26px system-ui;
+        text-align: center;
+        text-transform: uppercase;
+        width: 140px;
+        padding: 8px;
+        border-radius: 10px;
+        border: 2px solid var(--gl);
+        background: var(--card);
+        color: var(--ink);
+        letter-spacing: 5px;
+      }
     </style>
   </head>
   <body>
@@ -281,17 +338,32 @@
         ><button id="sf" aria-label="Sound"></button>
       </div>
     </div>
-    <div class="wrap" id="wrap">
-      <canvas id="bc"></canvas>
-      <div class="ov" id="ov">
-        <h2 id="oh">TETRIS</h2>
-        <p id="op">
-          Tap to rotate · drag to move<br />drag down to soft drop · flick down
-          to hard drop<br />flick up to hold<br /><br />Keyboard: ←/→ or A/D
-          move · ↓/S soft drop<br />↑/W/Space hard drop · Q/Z rotate left · E/X
-          rotate right<br />C/Shift hold · P/Esc pause · Enter/Space start
-        </p>
-        <button class="btn" id="go">Start</button>
+    <div id="vsb"></div>
+    <div class="arena">
+      <div class="wrap" id="wrap">
+        <canvas id="bc"></canvas>
+        <div class="ov" id="ov">
+          <h2 id="oh">TETRIS</h2>
+          <p id="op">
+            Tap to rotate · drag to move<br />drag down to soft drop · flick
+            down to hard drop<br />flick up to hold<br /><br />Keyboard: ←/→ or
+            A/D move · ↓/S soft drop<br />↑/W/Space hard drop · Q/Z rotate left
+            · E/X rotate right<br />C/Shift hold · P/Esc pause · Enter/Space
+            start
+          </p>
+          <button class="btn" id="go">Start</button
+          ><button class="btn" id="vb" style="background: #e5484d">
+            Versus online
+          </button>
+        </div>
+        <div class="ov off" id="vo">
+          <h2 id="vh">VERSUS</h2>
+          <p id="vp"></p>
+          <div id="va"></div>
+        </div>
+      </div>
+      <div id="side">
+        <small id="ol">OPPONENT</small><canvas id="oc"></canvas>
       </div>
     </div>
     <div class="ctl" id="ctl">
@@ -316,6 +388,7 @@
         "#ff4757",
         "#3d7bff",
         "#ff9f1a",
+        "#7d7f95",
       ];
       const SH = [
         "....|####|....|....",
@@ -350,6 +423,8 @@
         GL = "#222",
         dpr = devicePixelRatio || 1,
         m = 12;
+      const VS = { on: false };
+      let RNG = (n) => (Math.random() * n) | 0;
       try {
         best = +localStorage.getItem("tt_best") || 0;
       } catch (e) {}
@@ -456,7 +531,7 @@
       function bag() {
         const b = [0, 1, 2, 3, 4, 5, 6];
         for (let i = 6; i > 0; i--) {
-          const j = rnd(i + 1);
+          const j = RNG(i + 1);
           [b[i], b[j]] = [b[j], b[i]];
         }
         q.push(...b);
@@ -507,6 +582,10 @@
         upd();
       }
       function over() {
+        if (VS.on) {
+          vsOver();
+          return;
+        }
         state = "over";
         SFX.over();
         vib([60, 40, 60]);
@@ -526,6 +605,7 @@
         }, 500);
       }
       function pause() {
+        if (VS.on) return;
         if (state === "play") {
           state = "pause";
           $("#oh").textContent = "PAUSED";
@@ -538,7 +618,7 @@
         $("#sc").textContent = score;
         $("#lv").textContent = level;
         $("#ln").textContent = lines;
-        if (score > best) {
+        if (!VS.on && score > best) {
           best = score;
           try {
             localStorage.setItem("tt_best", best);
@@ -699,7 +779,8 @@
         resets = 0;
         acc = 0;
         upd();
-        spawn();
+        if (VS.on) vsAfterLock(n);
+        if (state === "play") spawn();
       }
       function rr(c, x, y, w, h, r) {
         c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h);
@@ -782,8 +863,10 @@
           14,
           Math.min(
             36,
-            Math.floor((vw - 12) / 10),
-            Math.floor((bh - 20 - hh - 8 - ch - 12 - 6) / 20),
+            Math.floor((vw - 12 - (VS.on ? 10 : 0)) / (VS.on ? 15 : 10)),
+            Math.floor(
+              (bh - 20 - hh - 8 - ch - 12 - 6 - (VS.on ? 26 : 0)) / 20,
+            ),
           ),
         );
         m = Math.floor(Math.max(8, Math.min(13, cs * 0.5)));
@@ -797,6 +880,8 @@
           cv.style.height = h + "px";
         };
         set(bc, cs * 10, cs * 20);
+        VS.ocs = Math.floor(cs * 0.45);
+        set(oc, VS.ocs * 10, VS.ocs * 20);
         set(hc, 4 * m, 3 * m);
         set(nc, 12 * m, 3 * m);
         $("#hud").style.width =
@@ -898,6 +983,7 @@
         });
         c.globalAlpha = 1;
         c.restore();
+        if (VS.on) vsDraw(c, W, H);
       }
       let last = performance.now();
       function frame(ts) {
@@ -919,6 +1005,7 @@
             }
           }
         }
+        if (VS.on) vsTick(dt);
         draw(dt);
         requestAnimationFrame(frame);
       }
@@ -1002,11 +1089,446 @@
           : init();
       };
       $("#pz").onclick = () => (state === "pause" ? $("#go").click() : pause());
+      const oc = $("#oc"),
+        oxc = oc.getContext("2d");
+      const mb = (a) => () => {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      let RM = null,
+        code = "",
+        mep = { rn: 1, rdy: false, go: false, ko: false, sent: 0, w: 0 },
+        seenSent = 0,
+        pend = 0,
+        cdT = 0,
+        sendT = 0,
+        vbT = 0,
+        gone = 0,
+        seed0 = 0,
+        b2b = false,
+        res = "",
+        uiK = "";
+      const opp = () =>
+          RM
+            ? RM.peers()
+                .filter((p) => !p.sameTab)
+                .sort((x, y) => (x.peer < y.peer ? -1 : 1))[0] || null
+            : null,
+        op = () => {
+          const p = opp();
+          return p ? p.presence : null;
+        };
+      const pres = (p) => {
+        Object.assign(mep, p);
+        if (RM) RM.presence(p).catch(() => {});
+      };
+      function vshow(h, p, btns, inp) {
+        $("#vh").textContent = h;
+        $("#vp").textContent = p;
+        const a = $("#va");
+        a.innerHTML = "";
+        if (inp) {
+          const i = document.createElement("input");
+          i.id = "vi";
+          i.maxLength = 4;
+          i.placeholder = "CODE";
+          i.autocomplete = "off";
+          i.autocapitalize = "characters";
+          a.appendChild(i);
+        }
+        btns.forEach(([t, f, c]) => {
+          const b = document.createElement("button");
+          b.className = "btn";
+          if (c) b.style.background = c;
+          b.textContent = t;
+          b.onclick = () => {
+            ac();
+            f();
+          };
+          a.appendChild(b);
+        });
+        $("#vo").classList.remove("off");
+        $("#ov").classList.add("off");
+      }
+      function vsLeave() {
+        if (RM) {
+          try {
+            RM.leave();
+          } catch (e) {}
+          RM = null;
+        }
+        VS.on = false;
+        document.body.classList.remove("vs");
+        res = "";
+        uiK = "";
+        mep = { rn: 1, rdy: false, go: false, ko: false, sent: 0, w: 0 };
+        state = "ready";
+        pend = 0;
+      }
+      function vsHome() {
+        $("#vo").classList.add("off");
+        $("#ov").classList.remove("off");
+      }
+      function vsMenu() {
+        vsLeave();
+        layout();
+        vshow(
+          "VERSUS",
+          "Race a friend head to head.\nClear lines to send garbage!",
+          [
+            [
+              "Create room",
+              () => {
+                code = Array.from(
+                  { length: 4 },
+                  () =>
+                    "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[
+                      (Math.random() * 32) | 0
+                    ],
+                ).join("");
+                vsEnter();
+              },
+            ],
+            ["Join room", vsJoinUI],
+            ["Back", vsHome, "#555"],
+          ],
+        );
+      }
+      function vsJoinUI() {
+        vshow(
+          "JOIN ROOM",
+          "Type the 4-letter code",
+          [
+            [
+              "Join",
+              () => {
+                code = ($("#vi").value || "")
+                  .toUpperCase()
+                  .replace(/[^A-Z0-9]/g, "");
+                if (code.length >= 3) vsEnter();
+              },
+            ],
+            ["Back", vsMenu, "#555"],
+          ],
+          true,
+        );
+        setTimeout(() => {
+          const i = $("#vi");
+          i && i.focus();
+        }, 60);
+      }
+      async function vsEnter() {
+        vshow("Connecting…", "Room " + code, []);
+        try {
+          const r = await claude.use("room");
+          if (!r) throw 0;
+          RM = await r.join("tv-" + code.toLowerCase());
+        } catch (e) {
+          RM = null;
+          vshow(
+            "Versus unavailable",
+            "Online play needs this page opened in Claude by signed-in people it is shared with.",
+            [["Back", vsMenu, "#555"]],
+          );
+          return;
+        }
+        VS.on = true;
+        document.body.classList.add("vs");
+        seed0 = [...code].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7);
+        mep = { rn: 1, rdy: false, go: false, ko: false, sent: 0, w: 0 };
+        pres({ ...mep, b: "", sc: 0, pd: 0 });
+        G = Array.from({ length: 20 }, () => Array(10).fill(0));
+        state = "ready";
+        res = "";
+        uiK = "";
+        RM.onPeers(vsPeers);
+        layout();
+        vsPeers();
+      }
+      function vsPeers() {
+        if (!VS.on || state === "play" || state === "count") return;
+        const o = op();
+        let k = !o ? "wait" : mep.rdy ? "rdy" : res ? "res" + res : "join";
+        if (k === uiK) return;
+        uiK = k;
+        if (k === "wait")
+          vshow(
+            "Room " + code,
+            "Waiting for opponent…\nGive them this code: " +
+              code +
+              "\n(Versus online → Join room)",
+            [["Leave", vsMenu, "#555"]],
+          );
+        else if (k === "join")
+          vshow("Opponent is here!", "Room " + code + " · first to 2 wins", [
+            [
+              "Ready!",
+              () => {
+                pres({ rdy: true });
+                uiK = "";
+                vsPeers();
+              },
+            ],
+            ["Leave", vsMenu, "#555"],
+          ]);
+        else if (k === "rdy")
+          vshow("Waiting…", "Waiting for the other player to be ready", [
+            ["Leave", vsMenu, "#555"],
+          ]);
+        else vsResult();
+      }
+      function vsResult() {
+        const o = op() || {},
+          mw = mep.w,
+          ow = o.w || 0,
+          mo = mw >= 2 || ow >= 2;
+        vshow(
+          mo
+            ? mw >= 2
+              ? "YOU WIN THE MATCH!"
+              : "YOU LOST THE MATCH"
+            : res === "win"
+              ? "ROUND WON"
+              : res === "lose"
+                ? "ROUND LOST"
+                : "DRAW",
+          "You " +
+            mw +
+            " – " +
+            ow +
+            " Opponent" +
+            (mo ? "" : "\nFirst to 2 wins"),
+          [
+            [
+              mo ? "Rematch" : "Next round",
+              () => {
+                pres({
+                  rn: mep.rn + 1,
+                  rdy: true,
+                  go: false,
+                  ko: false,
+                  sent: 0,
+                  b: "",
+                  sc: 0,
+                  pd: 0,
+                  ...(mo ? { w: 0 } : {}),
+                });
+                res = "";
+                uiK = "";
+                vsPeers();
+              },
+            ],
+            ["Leave", vsMenu, "#555"],
+          ],
+        );
+      }
+      function vsStart() {
+        $("#vo").classList.add("off");
+        RNG = mb(seed0 + mep.rn * 7919);
+        G = Array.from({ length: 20 }, () => Array(10).fill(0));
+        q = [];
+        held = null;
+        canHold = true;
+        score = 0;
+        lines = 0;
+        level = 1;
+        combo = 0;
+        fxp = [];
+        flashes = [];
+        pops = [];
+        shake = 0;
+        acc = 0;
+        lockT = 0;
+        resets = 0;
+        pend = 0;
+        seenSent = 0;
+        b2b = false;
+        bag();
+        spawn();
+        upd();
+        state = "count";
+        cdT = 3.2;
+        pres({ go: true, ko: false, sent: 0 });
+      }
+      function vsOver() {
+        state = "over";
+        SFX.over();
+        vib([60, 40, 60]);
+        const o = op();
+        res = o && o.ko && o.rn === mep.rn ? "draw" : "lose";
+        pres({ ko: true, go: false, rdy: false, b: enc() });
+        setTimeout(() => {
+          uiK = "";
+          vsPeers();
+        }, 900);
+      }
+      function vsWin() {
+        if (state !== "play") return;
+        state = "over";
+        res = "win";
+        pres({ w: mep.w + 1, go: false, rdy: false });
+        SFX.up();
+        vib([30, 30, 60]);
+        setTimeout(() => {
+          uiK = "";
+          vsPeers();
+        }, 900);
+      }
+      function enc() {
+        const T = G.map((r) => r.slice());
+        if (cur && state === "play")
+          cur.m.forEach((r, a) =>
+            r.forEach((v, b) => {
+              const y = cur.y + a,
+                x = cur.x + b;
+              if (v && y >= 0 && y < 20) T[y][x] = cur.t + 1;
+            }),
+          );
+        return T.map((r) => r.join("")).join("");
+      }
+      function rise(k) {
+        const h = (Math.random() * 10) | 0;
+        for (let i = 0; i < k; i++) {
+          if (G[0].some((v) => v)) {
+            over();
+            return;
+          }
+          G.shift();
+          const r = Array(10).fill(8);
+          r[h] = 0;
+          G.push(r);
+        }
+        shake = Math.max(shake, k * 2);
+        SFX.hard();
+      }
+      function vsAfterLock(n) {
+        if (n) {
+          let atk =
+            [0, 0, 1, 2, 4][n] +
+            [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5][Math.min(combo - 1, 11)];
+          if (n === 4) {
+            if (b2b) atk++;
+            b2b = true;
+          } else b2b = false;
+          if (G.every((r) => r.every((v) => !v))) {
+            atk += 6;
+            pops.push({ txt: "PERFECT CLEAR", t: 0 });
+          }
+          const c = Math.min(pend, atk);
+          pend -= c;
+          atk -= c;
+          if (atk > 0) {
+            pres({ sent: mep.sent + atk });
+            pops.push({ txt: "+" + atk + " ATTACK", t: 0 });
+          }
+        } else if (pend > 0) {
+          const k = Math.min(pend, 8);
+          pend -= k;
+          rise(k);
+        }
+      }
+      function vsTick(dt) {
+        const o = op();
+        if ((vbT += dt) > 0.25) {
+          vbT = 0;
+          $("#vsb").textContent =
+            "ROOM " +
+            code +
+            " · You " +
+            mep.w +
+            " – " +
+            ((o && o.w) || 0) +
+            " Opp";
+          $("#ol").textContent = "OPP · " + ((o && o.sc) || 0);
+        }
+        if (state === "ready" || state === "over") {
+          if (mep.rdy && o && o.rdy && o.rn === mep.rn) vsStart();
+          return;
+        }
+        if (!o) {
+          if ((gone += dt) > 4 && state === "play") vsWin();
+        } else gone = 0;
+        if (state === "count") {
+          if ((cdT -= dt) <= 0) state = "play";
+          return;
+        }
+        if (state === "play") {
+          if (o && o.rn === mep.rn) {
+            if (o.sent > seenSent) {
+              pend += o.sent - seenSent;
+              seenSent = o.sent;
+              tone(100, 0.25, "sawtooth", 0.06, 0, 55);
+            }
+            if (o.ko) vsWin();
+          }
+          if ((sendT += dt) > 0.12) {
+            sendT = 0;
+            pres({ b: enc(), sc: score, pd: pend });
+          }
+        }
+      }
+      function vsDraw(c, W, H) {
+        if (pend > 0) {
+          const h = Math.min(pend, 20) * cs;
+          c.fillStyle = "#ff4757";
+          c.fillRect(0, H - h, cs * 0.22, h);
+        }
+        if (state === "count") {
+          const n = Math.ceil(cdT - 0.2);
+          c.globalAlpha = 0.92;
+          c.fillStyle = "#ffd166";
+          c.textAlign = "center";
+          c.font = "900 " + cs * 3 + "px system-ui";
+          c.fillText(n > 0 ? n : "GO!", W / 2, H * 0.45);
+          c.globalAlpha = 1;
+        }
+        const o = op(),
+          s = VS.ocs || 10,
+          x = oxc;
+        x.setTransform(dpr, 0, 0, dpr, 0, 0);
+        x.fillStyle = BG;
+        x.fillRect(0, 0, s * 10, s * 20);
+        const b = o && o.b;
+        if (b && b.length === 200)
+          for (let i = 0; i < 200; i++) {
+            const v = +b[i];
+            if (v) {
+              x.fillStyle = COLS[v - 1];
+              x.fillRect(
+                (i % 10) * s + 0.5,
+                ((i / 10) | 0) * s + 0.5,
+                s - 1,
+                s - 1,
+              );
+            }
+          }
+        if (o && o.pd) {
+          const h = Math.min(o.pd, 20) * s;
+          x.fillStyle = "#ff4757";
+          x.fillRect(0, s * 20 - h, 3, h);
+        }
+        if (o && o.ko && o.rn === mep.rn) {
+          x.fillStyle = "rgba(0,0,0,.55)";
+          x.fillRect(0, 0, s * 10, s * 20);
+          x.fillStyle = "#fff";
+          x.textAlign = "center";
+          x.font = "800 " + s * 1.6 + "px system-ui";
+          x.fillText("K.O.", s * 5, s * 10);
+        }
+      }
+      $("#vb").onclick = () => {
+        ac();
+        vsMenu();
+      };
       hc.onclick = holdP;
       document.onvisibilitychange = () => {
         if (document.hidden) pause();
       };
       document.onkeydown = (e) => {
+        if (e.target.tagName === "INPUT") return;
         const k = e.key.length > 1 ? e.key : e.key.toLowerCase();
         if (
           [
@@ -1026,7 +1548,8 @@
           return;
         }
         if (state !== "play") {
-          if ((k === "Enter" || k === " ") && !e.repeat) $("#go").click();
+          if ((k === "Enter" || k === " ") && !e.repeat && !VS.on)
+            $("#go").click();
           return;
         }
         if (k === "ArrowLeft" || k === "a") move(-1);
