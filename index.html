@@ -1155,6 +1155,7 @@
         $("#ov").classList.add("off");
       }
       function vsLeave() {
+        RNG = (n) => (Math.random() * n) | 0;
         if (RM) {
           try {
             RM.leave();
@@ -1421,7 +1422,10 @@
       }
       function vsStart() {
         $("#vo").classList.add("off");
-        RNG = mb(seed0 + mep.rn * 7919);
+        {
+          const r = mb(seed0 + mep.rn * 7919);
+          RNG = (n) => (r() * n) | 0;
+        }
         G = Array.from({ length: 20 }, () => Array(10).fill(0));
         q = [];
         held = null;
